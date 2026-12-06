@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 
 function validCoordinate(value, minimum, maximum) {
@@ -13,8 +13,8 @@ export default function MapView({ lat, lng, lastUpdated }) {
   const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markerRef = useRef(null);
-  const isInteractingRef = useRef(false);
-  const [hasLocation, setHasLocation] = useState(false);
+  const followBikeRef = useRef(true);
+  const hasCenteredOnBikeRef = useRef(false);
   const validLocation = validCoordinate(lat, -90, 90) && validCoordinate(lng, -180, 180);
   const initialLocationRef = useRef({ lat, lng, validLocation });
 
@@ -23,11 +23,11 @@ export default function MapView({ lat, lng, lastUpdated }) {
     const { lat: initialLat, lng: initialLng, validLocation: hasInitialLocation } = initialLocationRef.current;
     const initialLocation = hasInitialLocation ? [initialLat, initialLng] : [-6.2088, 106.8456];
     const map = L.map(mapRef.current).setView(initialLocation, hasInitialLocation ? 16 : 5);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap &copy; CARTO'
+    hasCenteredOnBikeRef.current = hasInitialLocation;
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
-    map.on('dragstart zoomstart', () => { isInteractingRef.current = true; });
-    map.on('dragend zoomend', () => { isInteractingRef.current = false; });
+    map.on('dragstart', () => { followBikeRef.current = false; });
     mapInstanceRef.current = map;
 
     return () => {
@@ -38,8 +38,10 @@ export default function MapView({ lat, lng, lastUpdated }) {
 
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !validLocation) {
-      setHasLocation(false);
+    if (!map) return;
+    if (!validLocation) {
+      markerRef.current?.remove();
+      markerRef.current = null;
       return;
     }
     const position = [lat, lng];
@@ -55,12 +57,20 @@ export default function MapView({ lat, lng, lastUpdated }) {
     } else {
       markerRef.current.setLatLng(position);
     }
-    setHasLocation(true);
-    if (!isInteractingRef.current) map.panTo(position, { animate: true });
+    if (followBikeRef.current) {
+      if (!hasCenteredOnBikeRef.current) {
+        map.setView(position, Math.max(map.getZoom(), 16), { animate: true });
+        hasCenteredOnBikeRef.current = true;
+      } else {
+        map.panTo(position, { animate: true });
+      }
+    }
   }, [lat, lng, validLocation]);
 
   const centerBike = () => {
     if (mapInstanceRef.current && validLocation) {
+      followBikeRef.current = true;
+      hasCenteredOnBikeRef.current = true;
       mapInstanceRef.current.setView([lat, lng], Math.max(mapInstanceRef.current.getZoom(), 16), { animate: true });
     }
   };
@@ -76,10 +86,10 @@ export default function MapView({ lat, lng, lastUpdated }) {
           ⊙ Pusatkan ke sepeda
         </button>
       </div>
-      <div ref={mapRef} className="map-container" aria-label="Peta lokasi sepeda" />
+      <div ref={mapRef} className="map-container" role="region" aria-label="Peta lokasi sepeda" />
       <div className="map-footer">
         <span>● Lokasi diperbarui: {formatUpdatedAt(lastUpdated)}</span>
-        <span>{hasLocation ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'Lokasi belum tersedia'}</span>
+        <span>{validLocation ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'Lokasi belum tersedia'}</span>
       </div>
     </article>
   );

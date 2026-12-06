@@ -5,59 +5,109 @@ function hasValue(value) {
 }
 
 function getBuzzerStatus(value) {
-  // ASUMSI: firmware saat ini mengirim boolean; string/nilai numerik ditoleransi untuk kompatibilitas.
+  // ASUMSI: firmware/simulator mengirim boolean; true berarti bahaya dan false berarti normal.
   if (value === null || value === undefined) return { label: 'OFFLINE', icon: '○', className: 'status-offline' };
-  if (value === true || value === 'danger' || value === 'bahaya' || value === 'active' || value === 2) {
+  const normalizedValue = typeof value === 'string' ? value.trim().toLowerCase() : value;
+  if (normalizedValue === true || normalizedValue === 'danger' || normalizedValue === 'bahaya' || normalizedValue === 'active' || normalizedValue === 2) {
     return { label: 'BAHAYA', icon: '!', className: 'status-danger' };
   }
-  if (value === 'warning' || value === 'waspada' || value === 1) {
+  if (normalizedValue === 'warning' || normalizedValue === 'waspada' || normalizedValue === 1) {
     return { label: 'WASPADA', icon: '△', className: 'status-warning' };
   }
-  return { label: 'NORMAL', icon: '✓', className: 'status-normal' };
+  if (normalizedValue === false || normalizedValue === 0 || normalizedValue === 'normal') {
+    return { label: 'NORMAL', icon: '✓', className: 'status-normal' };
+  }
+  return { label: 'TIDAK DIKETAHUI', icon: '?', className: 'status-offline' };
 }
 
-function BatteryIcon({ level }) {
+function BatteryIcon({ level, status }) {
+  const fillWidth = Math.min(100, Math.max(0, level));
+
   return (
-    <span className={`battery-icon ${level < 20 ? 'battery-low' : ''}`} aria-hidden="true">
-      <span style={{ width: `${Math.min(100, Math.max(0, level))}%` }} />
+    <span className={`battery-icon ${status}`} aria-hidden="true">
+      <span style={{ width: `${fillWidth}%` }} />
     </span>
   );
 }
 
-export default function StatCards({ bpm, battery, buzzer, loading }) {
+function formatMeasurementTime(timestamp) {
+  if (!timestamp) return 'belum tersedia';
+  return new Date(timestamp).toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+}
+
+export default function StatCards({ bpm, battery, buzzer, loading, lastUpdated }) {
+  const bpmHasValue = bpm !== null && bpm !== undefined;
+  const bpmKnown = hasValue(bpm);
   const zone = getHeartRateZone(bpm);
   const buzzerStatus = getBuzzerStatus(buzzer);
-  const batteryKnown = hasValue(battery);
-  const batteryClass = !batteryKnown ? '' : battery < 20 ? 'battery-danger' : battery <= 50 ? 'battery-warning' : 'battery-good';
+  const batteryHasValue = battery !== null && battery !== undefined;
+  const batteryKnown = hasValue(battery) && battery >= 0 && battery <= 100;
+  const batteryClass = !batteryKnown ? 'battery-unknown' : battery < 20 ? 'battery-danger' : battery <= 50 ? 'battery-warning' : 'battery-good';
+  const batteryLabel = loading
+    ? 'Memuat status baterai'
+    : batteryKnown
+      ? `Baterai ${Math.round(battery)} persen`
+      : batteryHasValue
+        ? 'Nilai baterai tidak valid'
+        : 'Data baterai belum tersedia';
 
   return (
     <div className="stat-grid">
       <article className="metric-card metric-card-bpm">
         <div className="metric-label">Detak Jantung</div>
-        <div className="bpm-reading" aria-live="polite">
+        <div
+          className="bpm-reading"
+          role="status"
+          aria-live="polite"
+          aria-label={loading
+            ? 'Memuat data detak jantung'
+            : bpmKnown
+              ? `${Math.round(bpm)} BPM, zona ${zone.label}`
+              : bpmHasValue
+                ? 'Nilai detak jantung tidak valid'
+                : 'Belum ada data detak jantung'}
+        >
           <span className={`metric-value ${zone ? 'bpm-value' : 'value-muted'} ${loading ? 'skeleton skeleton-bpm' : ''}`} style={zone ? { color: zone.color } : undefined}>
-            {hasValue(bpm) ? Math.round(bpm) : '--'}
+            {bpmKnown ? Math.round(bpm) : '--'}
           </span>
           <span className="metric-unit">BPM</span>
           {zone && <span className="zone-label" style={{ color: zone.color }}>{zone.label}</span>}
         </div>
-        <p className="metric-hint">Zona berdasarkan detak terbaru</p>
+        <p className="metric-hint" aria-live="polite">
+          {bpmHasValue && !bpmKnown ? 'Nilai BPM tidak valid · ' : 'Terakhir diukur: '}
+          {formatMeasurementTime(lastUpdated)}
+        </p>
       </article>
 
       <article className="metric-card">
         <div className="metric-label">Baterai Alat</div>
-        <div className="battery-reading" aria-live="polite">
-          <BatteryIcon level={batteryKnown ? battery : 0} />
+        <div
+          className="battery-reading"
+          role="status"
+          aria-live="polite"
+          aria-label={batteryLabel}
+        >
+          <BatteryIcon level={batteryKnown ? battery : 0} status={batteryClass} />
           <span className={`metric-value battery-value ${batteryKnown ? batteryClass : 'value-muted'} ${loading ? 'skeleton skeleton-value' : ''}`}>
             {batteryKnown ? `${Math.round(battery)}%` : '--'}
           </span>
         </div>
         {batteryKnown && battery < 20 && <p className="warning-hint">⚠ Segera isi daya</p>}
+        {!loading && batteryHasValue && !batteryKnown && <p className="warning-hint">Nilai baterai tidak valid</p>}
       </article>
 
       <article className="metric-card">
         <div className="metric-label">Status Buzzer</div>
-        <div className={`buzzer-status ${buzzerStatus.className} ${loading ? 'skeleton skeleton-status' : ''}`} role="status" aria-live="polite">
+        <div
+          className={`buzzer-status ${buzzerStatus.className} ${loading ? 'skeleton skeleton-status' : ''}`}
+          role="status"
+          aria-live="polite"
+          aria-label={loading ? 'Memuat status buzzer' : `Status buzzer: ${buzzerStatus.label}`}
+        >
           <span className="buzzer-icon" aria-hidden="true">{buzzerStatus.icon}</span>
           <span>{buzzerStatus.label}</span>
         </div>

@@ -1,15 +1,18 @@
 import { useEffect, useRef } from 'react';
 import Chart from 'chart.js/auto';
+import { HEART_RATE_ZONE_LIMITS } from '../constants/heartRateZones';
 
 const normalZonePlugin = {
   id: 'normalZone',
   beforeDraw(chart) {
     const { ctx, chartArea, scales } = chart;
     if (!chartArea || !scales.y) return;
-    const top = scales.y.getPixelForValue(100);
-    const bottom = scales.y.getPixelForValue(60);
+    const top = scales.y.getPixelForValue(HEART_RATE_ZONE_LIMITS.normalMax);
+    const bottom = scales.y.getPixelForValue(HEART_RATE_ZONE_LIMITS.lowMaxExclusive);
     ctx.save();
-    ctx.fillStyle = 'rgba(52, 211, 153, 0.1)';
+    ctx.fillStyle = getComputedStyle(document.documentElement)
+      .getPropertyValue('--status-normal-band')
+      .trim();
     ctx.fillRect(chartArea.left, top, chartArea.right - chartArea.left, bottom - top);
     ctx.restore();
   }
@@ -34,6 +37,11 @@ export default function BpmChart({ chartData, loading }) {
   useEffect(() => {
     if (!hasChartData || !canvasRef.current) return undefined;
     const initialChartData = chartDataRef.current;
+    const rootStyles = getComputedStyle(document.documentElement);
+    const normalColor = rootStyles.getPropertyValue('--status-normal').trim();
+    const normalBand = rootStyles.getPropertyValue('--status-normal-band').trim();
+    const axisColor = rootStyles.getPropertyValue('--color-text-secondary').trim();
+    const gridColor = rootStyles.getPropertyValue('--chart-grid').trim();
     chartInstanceRef.current = new Chart(canvasRef.current, {
       type: 'line',
       data: {
@@ -41,10 +49,10 @@ export default function BpmChart({ chartData, loading }) {
         datasets: [{
           label: 'Detak jantung',
           data: initialChartData.map((item) => item.bpm),
-          borderColor: '#34d399',
-          backgroundColor: 'rgba(52, 211, 153, 0.12)',
-          pointBackgroundColor: '#34d399',
-          pointBorderColor: '#0f172a',
+          borderColor: normalColor,
+          backgroundColor: normalBand,
+          pointBackgroundColor: normalColor,
+          pointBorderColor: '#ffffff',
           pointBorderWidth: 2,
           pointRadius: 4,
           fill: true,
@@ -55,19 +63,23 @@ export default function BpmChart({ chartData, loading }) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        font: {
+          family: rootStyles.getPropertyValue('--font-family').trim(),
+          size: 12
+        },
         interaction: { intersect: false, mode: 'index' },
         scales: {
           x: {
-            title: { display: true, text: 'Waktu', color: '#cbd5e1' },
-            ticks: { color: '#cbd5e1', maxRotation: 0, autoSkip: true },
-            grid: { color: 'rgba(148, 163, 184, 0.15)' }
+            title: { display: true, text: 'Waktu', color: axisColor },
+            ticks: { color: axisColor, maxRotation: 0, autoSkip: true },
+            grid: { color: gridColor }
           },
           y: {
-            min: 40,
-            max: 180,
-            title: { display: true, text: 'BPM', color: '#cbd5e1' },
-            ticks: { color: '#cbd5e1' },
-            grid: { color: 'rgba(148, 163, 184, 0.15)' }
+            suggestedMin: 40,
+            suggestedMax: 180,
+            title: { display: true, text: 'BPM', color: axisColor },
+            ticks: { color: axisColor },
+            grid: { color: gridColor }
           }
         },
         plugins: {
@@ -111,13 +123,29 @@ export default function BpmChart({ chartData, loading }) {
         <span className="zone-key"><span /> Zona normal 60–100 BPM</span>
       </div>
       {!hasChartData ? (
-        <div className={`empty-state ${loading ? 'loading-state' : ''}`} role="status">
-          <span className="empty-icon" aria-hidden="true">⌁</span>
+        <div className={`empty-state ${loading ? 'loading-state' : ''}`} role="status" aria-live="polite">
+          {loading ? (
+            <div className="chart-skeleton" aria-hidden="true">
+              <span className="chart-skeleton-grid" />
+              <span className="chart-skeleton-line" />
+            </div>
+          ) : (
+            <span className="empty-icon" aria-hidden="true">⌁</span>
+          )}
           <p>{loading ? 'Memuat data detak jantung...' : 'Menunggu data detak jantung dari alat...'}</p>
+          {!loading && (
+            <span className="empty-help">Pastikan perangkat Health Bike menyala dan terhubung.</span>
+          )}
         </div>
       ) : (
         <>
-          <div className="chart-container"><canvas ref={canvasRef} /></div>
+          <div className="chart-container">
+            <canvas
+              ref={canvasRef}
+              role="img"
+              aria-label="Grafik historis detak jantung dengan waktu dan nilai BPM"
+            />
+          </div>
           <div className="chart-summary" aria-label="Ringkasan detak jantung">
             <span>Min <strong>{min} BPM</strong></span>
             <span>Rata-rata <strong>{average} BPM</strong></span>
