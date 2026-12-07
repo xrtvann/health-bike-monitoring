@@ -1,10 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
-import { io } from 'socket.io-client';
-import StatCards from './components/StatCards';
-import BpmChart from './components/BpmChart';
-import MapView from './components/MapView';
+'use client';
 
-const socket = io('http://localhost:3000', { autoConnect: true });
+import { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { io } from 'socket.io-client';
+import { Badge } from './components/ui/badge';
+import StatCards from './components/StatCards';
+import { AlertCircle, Check, LoaderCircle, WifiOff } from 'lucide-react';
+
+const BpmChart = dynamic(() => import('./components/BpmChart'), { ssr: false });
+const MapView = dynamic(() => import('./components/MapView'), { ssr: false });
+const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL
+  || (process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : '');
 const STALE_AFTER_MS = 10000;
 
 const emptySensorData = {
@@ -38,14 +44,29 @@ function formatUpdatedTime(timestamp) {
 export default function App() {
   const [sensorData, setSensorData] = useState(emptySensorData);
   const [chartData, setChartData] = useState([]);
-  const [connectionState, setConnectionState] = useState('connecting');
+  const [connectionState, setConnectionState] = useState(socketUrl ? 'connecting' : 'offline');
   const [lastUpdated, setLastUpdated] = useState(null);
   const [clock, setClock] = useState(() => Date.now());
+  const connectionErrorReportedRef = useRef(false);
 
   useEffect(() => {
-    const handleConnect = () => setConnectionState('online');
+    if (!socketUrl) {
+      return undefined;
+    }
+
+    const socket = io(socketUrl, { autoConnect: true });
+    const handleConnect = () => {
+      connectionErrorReportedRef.current = false;
+      setConnectionState('online');
+    };
     const handleDisconnect = () => setConnectionState('offline');
-    const handleConnectError = () => setConnectionState('offline');
+    const handleConnectError = (error) => {
+      if (!connectionErrorReportedRef.current) {
+        console.warn('Koneksi Socket.IO gagal:', error.message);
+        connectionErrorReportedRef.current = true;
+      }
+      setConnectionState('offline');
+    };
     const handleSensorData = (data) => {
       if (!data || typeof data !== 'object' || Array.isArray(data)) {
         console.warn('Payload sensor-data diabaikan: format tidak valid.');
@@ -74,6 +95,7 @@ export default function App() {
       socket.off('disconnect', handleDisconnect);
       socket.off('connect_error', handleConnectError);
       socket.off('sensor-data', handleSensorData);
+      socket.disconnect();
     };
   }, []);
 
@@ -95,15 +117,15 @@ export default function App() {
     stale: lastUpdated
       ? `Data tertunda · ${formatRelativeTime(lastUpdated, clock)}`
       : 'Menunggu data alat',
-    offline: 'Tidak terhubung'
+    offline: socketUrl ? 'Tidak terhubung' : 'URL backend belum diatur'
   }[dataState];
-  const statusIcon = {
-    connecting: '↻',
-    online: '✓',
-    stale: '!',
-    offline: '×'
+  const StatusIcon = {
+    connecting: LoaderCircle,
+    online: Check,
+    stale: AlertCircle,
+    offline: WifiOff
   }[dataState];
-  const isInitialLoad = !lastUpdated && connectionState !== 'offline';
+  const isInitialLoad = !lastUpdated && connectionState === 'connecting';
 
   return (
     <main className="dashboard-shell">
@@ -113,16 +135,16 @@ export default function App() {
           <h1>Health Bike Monitoring</h1>
           <p className="subtitle">Monitoring detak jantung dan lokasi sepeda</p>
         </div>
-        <div
+        <Badge
           className={`connection-badge connection-${dataState}`}
           role="status"
           aria-live="polite"
           aria-label={`Status koneksi: ${statusText}`}
         >
           <span className="status-dot" aria-hidden="true" />
-          <span className="connection-icon" aria-hidden="true">{statusIcon}</span>
+          <StatusIcon className={`connection-icon ${dataState === 'connecting' ? 'animate-spin' : ''}`} aria-hidden="true" />
           <span>{statusText}</span>
-        </div>
+        </Badge>
       </header>
       <p className="last-updated" aria-live="polite">
         Terakhir diperbarui: {formatUpdatedTime(lastUpdated)}

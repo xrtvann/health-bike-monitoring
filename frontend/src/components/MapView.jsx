@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
+import { LocateFixed } from 'lucide-react';
+import { Button } from './ui/button';
+import { Card } from './ui/card';
 
 function validCoordinate(value, minimum, maximum) {
   return typeof value === 'number' && Number.isFinite(value) && value >= minimum && value <= maximum;
@@ -76,21 +79,28 @@ export default function MapView({ lat, lng, lastUpdated }) {
   };
 
   return (
-    <article className="panel map-panel">
+    <Card className="panel map-panel gap-0" role="article" aria-label="Peta lokasi sepeda">
       <div className="panel-heading">
         <div>
           <p className="eyebrow">PELACAKAN LOKASI</p>
           <h2>Peta Lokasi Sepeda</h2>
         </div>
-        <button className="secondary-button" type="button" onClick={centerBike} disabled={!validLocation}>
-          ⊙ Pusatkan ke sepeda
-        </button>
+        <Button
+          className="secondary-button"
+          type="button"
+          variant="secondary"
+          onClick={centerBike}
+          disabled={!validLocation}
+        >
+          <LocateFixed aria-hidden="true" size={16} />
+          Pusatkan ke sepeda
+        </Button>
       </div>
       <div ref={mapRef} className="map-container" role="region" aria-label="Peta lokasi sepeda" />
       <div className="map-footer">
         <span>● Lokasi diperbarui: {formatUpdatedAt(lastUpdated)}</span>
         <span>{validLocation ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'Lokasi belum tersedia'}</span>
       </div>
-    </article>
+    </Card>
   );
 }

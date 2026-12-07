@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import Chart from 'chart.js/auto';
 import { HEART_RATE_ZONE_LIMITS } from '../constants/heartRateZones';
+import { Card } from './ui/card';
 
 const normalZonePlugin = {
   id: 'normalZone',
@@ -41,7 +42,6 @@ export default function BpmChart({ chartData, loading }) {
     const normalColor = rootStyles.getPropertyValue('--status-normal').trim();
     const normalBand = rootStyles.getPropertyValue('--status-normal-band').trim();
     const axisColor = rootStyles.getPropertyValue('--color-text-secondary').trim();
-    const gridColor = rootStyles.getPropertyValue('--chart-grid').trim();
     chartInstanceRef.current = new Chart(canvasRef.current, {
       type: 'line',
       data: {
@@ -72,14 +72,14 @@ export default function BpmChart({ chartData, loading }) {
           x: {
             title: { display: true, text: 'Waktu', color: axisColor },
             ticks: { color: axisColor, maxRotation: 0, autoSkip: true },
-            grid: { color: gridColor }
+            grid: { display: false }
           },
           y: {
             suggestedMin: 40,
             suggestedMax: 180,
             title: { display: true, text: 'BPM', color: axisColor },
             ticks: { color: axisColor },
-            grid: { color: gridColor }
+            grid: { display: false }
           }
         },
         plugins: {
@@ -114,7 +114,7 @@ export default function BpmChart({ chartData, loading }) {
   const average = values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
 
   return (
-    <article className="panel chart-panel">
+    <Card className="panel chart-panel gap-0" role="article" aria-label="Grafik detak jantung">
       <div className="panel-heading">
         <div>
           <p className="eyebrow">RIWAYAT 15 PEMBARUAN</p>
@@ -153,6 +153,6 @@ export default function BpmChart({ chartData, loading }) {
           </div>
         </>
       )}
-    </article>
+    </Card>
   );
 }

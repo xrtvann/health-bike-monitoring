@@ -1,16 +1,23 @@
-# React + Vite
+# Health Bike Monitoring
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Dashboard real-time Health Bike menggunakan Next.js App Router, shadcn/ui, Tailwind CSS v4, Chart.js, Leaflet, dan Socket.IO.
 
-Currently, two official plugins are available:
+## Persyaratan
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Node.js 24 LTS (versi proyek dicatat di `.nvmrc`)
+- npm
+- Backend Express/Socket.IO tersedia di `http://localhost:3000`
 
-## React Compiler
+## Menjalankan lokal
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+1. Salin `.env.example` menjadi `.env.local` bila backend tidak berjalan pada alamat default. Isi `NEXT_PUBLIC_SOCKET_URL` dengan URL backend Socket.IO yang dapat dijangkau browser.
+2. Dari folder ini, jalankan `npm install`.
+3. Jalankan backend dari root repository dengan `node server.js`.
+4. Jalankan dashboard dengan `npm run dev`, lalu buka `http://localhost:3001`.
+5. Untuk data simulasi, jalankan `node simulator.js` dari root repository.
 
-## Expanding the ESLint configuration
+## Build produksi
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Jalankan `npm run lint` dan `npm run build`, kemudian `npm start`. Server Next.js berjalan pada port `3001`; service Express/Socket.IO tetap berjalan terpisah pada port `3000`.
+
+Jangan gunakan `localhost` pada `NEXT_PUBLIC_SOCKET_URL` untuk deployment apabila browser pengguna tidak berjalan pada mesin yang sama dengan backend. Gunakan URL backend publik yang benar dan HTTPS/WSS.

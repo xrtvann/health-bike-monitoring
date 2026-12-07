@@ -1,4 +1,7 @@
 import { getHeartRateZone } from '../constants/heartRateZones';
+import { AlertCircle, Check, CircleOff, TriangleAlert } from 'lucide-react';
+import { Badge } from './ui/badge';
+import { Card } from './ui/card';
 
 function hasValue(value) {
   return typeof value === 'number' && Number.isFinite(value);
@@ -6,18 +9,18 @@ function hasValue(value) {
 
 function getBuzzerStatus(value) {
   // ASUMSI: firmware/simulator mengirim boolean; true berarti bahaya dan false berarti normal.
-  if (value === null || value === undefined) return { label: 'OFFLINE', icon: '○', className: 'status-offline' };
+  if (value === null || value === undefined) return { label: 'OFFLINE', Icon: CircleOff, className: 'status-offline' };
   const normalizedValue = typeof value === 'string' ? value.trim().toLowerCase() : value;
   if (normalizedValue === true || normalizedValue === 'danger' || normalizedValue === 'bahaya' || normalizedValue === 'active' || normalizedValue === 2) {
-    return { label: 'BAHAYA', icon: '!', className: 'status-danger' };
+    return { label: 'BAHAYA', Icon: AlertCircle, className: 'status-danger' };
   }
   if (normalizedValue === 'warning' || normalizedValue === 'waspada' || normalizedValue === 1) {
-    return { label: 'WASPADA', icon: '△', className: 'status-warning' };
+    return { label: 'WASPADA', Icon: TriangleAlert, className: 'status-warning' };
   }
   if (normalizedValue === false || normalizedValue === 0 || normalizedValue === 'normal') {
-    return { label: 'NORMAL', icon: '✓', className: 'status-normal' };
+    return { label: 'NORMAL', Icon: Check, className: 'status-normal' };
   }
-  return { label: 'TIDAK DIKETAHUI', icon: '?', className: 'status-offline' };
+  return { label: 'TIDAK DIKETAHUI', Icon: AlertCircle, className: 'status-offline' };
 }
 
 function BatteryIcon({ level, status }) {
@@ -57,7 +60,7 @@ export default function StatCards({ bpm, battery, buzzer, loading, lastUpdated }
 
   return (
     <div className="stat-grid">
-      <article className="metric-card metric-card-bpm">
+      <Card className="metric-card metric-card-bpm gap-0" role="article" aria-label="Detak jantung">
         <div className="metric-label">Detak Jantung</div>
         <div
           className="bpm-reading"
@@ -75,15 +78,15 @@ export default function StatCards({ bpm, battery, buzzer, loading, lastUpdated }
             {bpmKnown ? Math.round(bpm) : '--'}
           </span>
           <span className="metric-unit">BPM</span>
-          {zone && <span className="zone-label" style={{ color: zone.color }}>{zone.label}</span>}
+          {zone && <Badge variant="outline" className="zone-label" style={{ color: zone.color }}>{zone.label}</Badge>}
         </div>
         <p className="metric-hint" aria-live="polite">
           {bpmHasValue && !bpmKnown ? 'Nilai BPM tidak valid · ' : 'Terakhir diukur: '}
           {formatMeasurementTime(lastUpdated)}
         </p>
-      </article>
+      </Card>
 
-      <article className="metric-card">
+      <Card className="metric-card gap-0" role="article" aria-label="Baterai alat">
         <div className="metric-label">Baterai Alat</div>
         <div
           className="battery-reading"
@@ -98,9 +101,9 @@ export default function StatCards({ bpm, battery, buzzer, loading, lastUpdated }
         </div>
         {batteryKnown && battery < 20 && <p className="warning-hint">⚠ Segera isi daya</p>}
         {!loading && batteryHasValue && !batteryKnown && <p className="warning-hint">Nilai baterai tidak valid</p>}
-      </article>
+      </Card>
 
-      <article className="metric-card">
+      <Card className="metric-card gap-0" role="article" aria-label="Status buzzer">
         <div className="metric-label">Status Buzzer</div>
         <div
           className={`buzzer-status ${buzzerStatus.className} ${loading ? 'skeleton skeleton-status' : ''}`}
@@ -108,11 +111,11 @@ export default function StatCards({ bpm, battery, buzzer, loading, lastUpdated }
           aria-live="polite"
           aria-label={loading ? 'Memuat status buzzer' : `Status buzzer: ${buzzerStatus.label}`}
         >
-          <span className="buzzer-icon" aria-hidden="true">{buzzerStatus.icon}</span>
+          <span className="buzzer-icon" aria-hidden="true"><buzzerStatus.Icon size={16} /></span>
           <span>{buzzerStatus.label}</span>
         </div>
         <p className="metric-hint">Status peringatan alat</p>
-      </article>
+      </Card>
     </div>
   );
 }
