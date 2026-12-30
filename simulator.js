@@ -1,9 +1,18 @@
 const mqtt = require('mqtt');
 
-const MQTT_BROKER = 'mqtt://broker.emqx.io:1883';
-const MQTT_TOPIC = 'healthbike/sensor';
+const mqttUrl = process.env.MQTT_URL;
+const deviceId = process.env.HEALTHBIKE_DEVICE_ID;
+const topicPrefix = (process.env.MQTT_TOPIC_PREFIX || 'healthbike/sensor').replace(/\/+$/, '');
 
-const client = mqtt.connect(MQTT_BROKER);
+if (!mqttUrl || !deviceId || !/^[A-Za-z0-9_-]{1,64}$/.test(deviceId)) {
+  throw new Error('MQTT_URL dan HEALTHBIKE_DEVICE_ID yang valid wajib diatur untuk simulator.');
+}
+
+const client = mqtt.connect(mqttUrl, {
+  username: process.env.MQTT_USERNAME || undefined,
+  password: process.env.MQTT_PASSWORD || undefined
+});
+const topic = `${topicPrefix}/${deviceId}`;
 
 let lat = -6.2088;
 let lng = 106.8456;
@@ -26,7 +35,12 @@ client.on('connect', () => {
       buzzer: bpm > 100
     };
 
-    client.publish(MQTT_TOPIC, JSON.stringify(payload));
-    console.log('Simulator memancarkan data:', payload);
+    client.publish(topic, JSON.stringify(payload), (error) => {
+      if (error) console.error('Gagal mengirim data sensor:', error.message);
+    });
   }, 1000);
+});
+
+client.on('error', (error) => {
+  console.error('Koneksi MQTT simulator gagal:', error.message);
 });

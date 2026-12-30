@@ -1,41 +1,87 @@
-const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
-const mqtt = require('mqtt');
+require('dotenv').config({ path: require('node:path').join(__dirname, '.env') });
 
+const express = require('express');
+const mqtt = require('mqtt');
+const { createClient } = require('@supabase/supabase-js');
+
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const mqttUrl = process.env.MQTT_URL;
+const mqttTopicPrefix = (process.env.MQTT_TOPIC_PREFIX || 'healthbike/sensor').replace(/\/+$/, '');
+
+if (!supabaseUrl || !supabaseKey) {
+  throw new Error('SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY (atau SUPABASE_SECRET_KEY) wajib diatur di file .env.');
+}
+if (!mqttUrl) {
+  throw new Error('MQTT_URL wajib diatur di file .env backend.');
+}
+
+const supabase = createClient(supabaseUrl, supabaseKey, {
+  auth: { autoRefreshToken: false, persistSession: false }
+});
 const app = express();
-const server = http.createServer(app);
-const io = new Server(server, {
-  cors: { origin: "*" }
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
+
+const server = app.listen(Number(process.env.PORT) || 3000, () => {
+  console.log(`Backend berjalan pada port ${server.address().port}`);
 });
 
-const MQTT_BROKER = 'mqtt://broker.emqx.io:1883';
-const MQTT_TOPIC = 'healthbike/sensor';
-
-const mqttClient = mqtt.connect(MQTT_BROKER);
+const mqttOptions = {
+  username: process.env.MQTT_USERNAME || undefined,
+  password: process.env.MQTT_PASSWORD || undefined
+};
+const mqttClient = mqtt.connect(mqttUrl, mqttOptions);
 
 mqttClient.on('connect', () => {
-  console.log('Terhubung ke Broker MQTT EMQX');
-  mqttClient.subscribe(MQTT_TOPIC, (err) => {
-    if (!err) console.log(`Subscribed ke topik: ${MQTT_TOPIC}`);
+  mqttClient.subscribe(`${mqttTopicPrefix}/+`, (error) => {
+    if (error) {
+      console.error('Gagal berlangganan topik sensor MQTT:', error.message);
+      return;
+    }
+    console.log(`Backend mendengarkan topik perangkat ${mqttTopicPrefix}/+`);
   });
 });
 
-mqttClient.on('message', (topic, message) => {
+mqttClient.on('message', async (topic, message) => {
+  const topicPrefix = `${mqttTopicPrefix}/`;
+  if (!topic.startsWith(topicPrefix)) return;
+
+  const deviceId = topic.slice(topicPrefix.length);
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(deviceId)) {
+    console.warn('Data sensor diabaikan: ID perangkat MQTT tidak valid.');
+    return;
+  }
+  if (message.length > 16 * 1024) {
+    console.warn(`Data dari perangkat ${deviceId} diabaikan: payload terlalu besar.`);
+    return;
+  }
+
+  let payload;
   try {
-    const data = JSON.parse(message.toString());
-    console.log('Data diterima dari MQTT:', data);
-    io.emit('sensor-data', data);
-  } catch (err) {
-    console.error('Format data MQTT bukan JSON valid:', err.message);
+    payload = JSON.parse(message.toString());
+  } catch (error) {
+    console.warn(`Data dari perangkat ${deviceId} bukan JSON valid:`, error.message);
+    return;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    console.warn(`Data dari perangkat ${deviceId} diabaikan: format payload tidak valid.`);
+    return;
+  }
+
+  try {
+    const { data: readingId, error: insertError } = await supabase.rpc('ingest_sensor_reading', {
+      p_device_id: deviceId,
+      p_payload: payload
+    });
+    if (insertError) throw insertError;
+    if (!readingId) {
+      console.warn(`Data diabaikan: perangkat ${deviceId} belum terdaftar ke akun pemilik.`);
+    }
+  } catch (error) {
+    console.error(`Gagal menyimpan data perangkat ${deviceId}:`, error.message);
   }
 });
 
-io.on('connection', (socket) => {
-  console.log('Client WebSocket terhubung ID:', socket.id);
-  socket.on('disconnect', () => console.log('Client terputus'));
-});
-
-server.listen(3000, () => {
-  console.log('Server Backend berjalan di http://localhost:3000');
+mqttClient.on('error', (error) => {
+  console.error('Koneksi broker MQTT gagal:', error.message);
 });

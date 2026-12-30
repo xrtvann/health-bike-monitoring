@@ -1,5 +1,6 @@
 import '@fontsource-variable/inter/wght.css';
 import './globals.css';
+import AppShell from '../components/layout/AppShell';
 
 export const metadata = {
   title: 'Health Bike Monitoring',
@@ -9,7 +10,9 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="id">
-      <body>{children}</body>
+      <body>
+        <AppShell>{children}</AppShell>
+      </body>
     </html>
   );
 }

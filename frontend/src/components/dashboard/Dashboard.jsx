@@ -2,15 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { io } from 'socket.io-client';
-import { Badge } from './components/ui/badge';
-import StatCards from './components/StatCards';
+import { createClient } from '../../lib/supabase/client';
+import { isAuthSessionMissingError } from '../../lib/supabase/authSession';
+import { Badge } from '../ui/badge';
+import StatCards from '../StatCards';
 import { AlertCircle, Check, LoaderCircle, WifiOff } from 'lucide-react';
 
-const BpmChart = dynamic(() => import('./components/BpmChart'), { ssr: false });
-const MapView = dynamic(() => import('./components/MapView'), { ssr: false });
-const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL
-  || (process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : '');
+const BpmChart = dynamic(() => import('../BpmChart'), { ssr: false });
+const MapView = dynamic(() => import('../MapView'), { ssr: false });
 const STALE_AFTER_MS = 10000;
 
 const emptySensorData = {
@@ -44,35 +43,23 @@ function formatUpdatedTime(timestamp) {
 export default function App() {
   const [sensorData, setSensorData] = useState(emptySensorData);
   const [chartData, setChartData] = useState([]);
-  const [connectionState, setConnectionState] = useState(socketUrl ? 'connecting' : 'offline');
+  const [connectionState, setConnectionState] = useState('connecting');
   const [lastUpdated, setLastUpdated] = useState(null);
   const [clock, setClock] = useState(() => Date.now());
   const connectionErrorReportedRef = useRef(false);
 
   useEffect(() => {
-    if (!socketUrl) {
-      return undefined;
-    }
-
-    const socket = io(socketUrl, { autoConnect: true });
-    const handleConnect = () => {
-      connectionErrorReportedRef.current = false;
-      setConnectionState('online');
-    };
-    const handleDisconnect = () => setConnectionState('offline');
-    const handleConnectError = (error) => {
-      if (!connectionErrorReportedRef.current) {
-        console.warn('Koneksi Socket.IO gagal:', error.message);
-        connectionErrorReportedRef.current = true;
-      }
-      setConnectionState('offline');
-    };
-    const handleSensorData = (data) => {
+    let active = true;
+    let channel;
+    const supabase = createClient();
+    const handleSensorData = (row) => {
+      const data = row?.payload;
       if (!data || typeof data !== 'object' || Array.isArray(data)) {
-        console.warn('Payload sensor-data diabaikan: format tidak valid.');
+        console.warn('Payload riwayat realtime diabaikan: format tidak valid.');
         return;
       }
-      const receivedAt = Date.now();
+      const receivedAt = Date.parse(row.received_at);
+      if (!Number.isFinite(receivedAt)) return;
       const nextData = { ...emptySensorData, ...data };
       setSensorData(nextData);
       setLastUpdated(receivedAt);
@@ -85,17 +72,49 @@ export default function App() {
       }
     };
 
-    socket.on('connect', handleConnect);
-    socket.on('disconnect', handleDisconnect);
-    socket.on('connect_error', handleConnectError);
-    socket.on('sensor-data', handleSensorData);
+    supabase.auth.getUser()
+      .then(({ data, error }) => {
+        if (isAuthSessionMissingError(error)) {
+          if (active) setConnectionState('offline');
+          return;
+        }
+        if (error) throw error;
+        if (!active || !data.user) {
+          setConnectionState('offline');
+          return;
+        }
+
+        channel = supabase
+          .channel(`sensor-readings:${data.user.id}`)
+          .on('postgres_changes', {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'sensor_readings',
+            filter: `owner_id=eq.${data.user.id}`
+          }, ({ new: row }) => handleSensorData(row))
+          .subscribe((status, error) => {
+            if (!active) return;
+            if (status === 'SUBSCRIBED') {
+              connectionErrorReportedRef.current = false;
+              setConnectionState('online');
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              if (!connectionErrorReportedRef.current) {
+                console.warn('Langganan data sensor realtime gagal:', error?.message || status);
+                connectionErrorReportedRef.current = true;
+              }
+              setConnectionState('offline');
+            }
+          });
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error('Sesi Supabase untuk data realtime gagal diperiksa:', error.message);
+        setConnectionState('offline');
+      });
 
     return () => {
-      socket.off('connect', handleConnect);
-      socket.off('disconnect', handleDisconnect);
-      socket.off('connect_error', handleConnectError);
-      socket.off('sensor-data', handleSensorData);
-      socket.disconnect();
+      active = false;
+      if (channel) supabase.removeChannel(channel);
     };
   }, []);
 
@@ -117,7 +136,7 @@ export default function App() {
     stale: lastUpdated
       ? `Data tertunda · ${formatRelativeTime(lastUpdated, clock)}`
       : 'Menunggu data alat',
-    offline: socketUrl ? 'Tidak terhubung' : 'URL backend belum diatur'
+    offline: 'Tidak terhubung'
   }[dataState];
   const StatusIcon = {
     connecting: LoaderCircle,
@@ -128,7 +147,7 @@ export default function App() {
   const isInitialLoad = !lastUpdated && connectionState === 'connecting';
 
   return (
-    <main className="dashboard-shell">
+    <div className="dashboard-shell">
       <header className="dashboard-header">
         <div>
           <p className="eyebrow">MONITORING REAL-TIME</p>
@@ -168,6 +187,6 @@ export default function App() {
         <strong>Informasi kesehatan:</strong> Health Bike membantu memantau data dan bukan alat diagnosis medis.
         Jika Anda mengalami gejala darurat, segera cari pertolongan medis.
       </aside>
-    </main>
+    </div>
   );
 }

@@ -7,6 +7,19 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Environment & secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+
 node_modules
 dist
 dist-ssr
@@ -22,3 +35,5 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+.vercel
