@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, History as HistoryIcon, LoaderCircle } from 'lucide-react';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -8,12 +8,25 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 
 const PAGE_SIZE = 50;
 
-async function fetchHistoryPage(cursor, signal) {
+function localDateStart(dateValue, addDays = 0) {
+  const [year, month, day] = dateValue.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    throw new Error('Tanggal filter tidak valid.');
+  }
+  date.setDate(date.getDate() + addDays);
+  return date.toISOString();
+}
+
+async function fetchHistoryPage({ cursor = null, direction = 'older', range = {}, signal } = {}) {
   const url = new URL('/api/history', window.location.origin);
   url.searchParams.set('limit', String(PAGE_SIZE));
   if (cursor !== null && cursor !== undefined) {
-    url.searchParams.set('cursor', String(cursor));
+    url.searchParams.set('cursor', JSON.stringify(cursor));
+    url.searchParams.set('direction', direction);
   }
+  if (range.from) url.searchParams.set('start', localDateStart(range.from));
+  if (range.to) url.searchParams.set('end', localDateStart(range.to, 1));
 
   const response = await fetch(url, { credentials: 'include', signal });
   if (!response.ok) {
@@ -21,7 +34,9 @@ async function fetchHistoryPage(cursor, signal) {
   }
 
   const result = await response.json();
-  if (!Array.isArray(result.items) || typeof result.hasMore !== 'boolean') {
+  if (!Array.isArray(result.items)
+    || typeof result.hasOlder !== 'boolean'
+    || typeof result.hasNewer !== 'boolean') {
     throw new Error('Format respons riwayat tidak valid.');
   }
   return result;
@@ -54,38 +69,45 @@ function formatBuzzer(value) {
 
 export default function HistoryPage() {
   const [readings, setReadings] = useState([]);
-  const [nextCursor, setNextCursor] = useState(null);
-  const [hasMore, setHasMore] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [hasNewer, setHasNewer] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [filterError, setFilterError] = useState('');
+  const [page, setPage] = useState(1);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [appliedRange, setAppliedRange] = useState({ from: '', to: '' });
+  const lastRequest = useRef({ cursor: null, direction: 'older', range: { from: '', to: '' } });
+  const tableWrap = useRef(null);
 
-  const loadPage = useCallback(async (cursor) => {
+  const loadPage = useCallback(async ({ cursor = null, direction = 'older', range = appliedRange, pageDelta = 0 } = {}) => {
     setLoading(true);
     setError('');
+    setFilterError('');
     try {
-      const result = await fetchHistoryPage(cursor);
-      setReadings((previous) => (
-        cursor === null || cursor === undefined
-          ? result.items
-          : [...previous, ...result.items]
-      ));
-      setNextCursor(result.nextCursor);
-      setHasMore(result.hasMore);
+      lastRequest.current = { cursor, direction, range, pageDelta };
+      const result = await fetchHistoryPage({ cursor, direction, range });
+      setReadings(result.items);
+      setHasOlder(result.hasOlder);
+      setHasNewer(result.hasNewer);
+      setPage((current) => pageDelta === 0 ? 1 : Math.max(1, current + pageDelta));
+      tableWrap.current?.scrollTo({ top: 0, left: 0 });
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Riwayat gagal dimuat.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [appliedRange, lastRequest]);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchHistoryPage(null, controller.signal)
+    fetchHistoryPage({ signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
         setReadings(result.items);
-        setNextCursor(result.nextCursor);
-        setHasMore(result.hasMore);
+        setHasOlder(result.hasOlder);
+        setHasNewer(result.hasNewer);
       })
       .catch((loadError) => {
         if (!controller.signal.aborted) {
@@ -98,12 +120,36 @@ export default function HistoryPage() {
     return () => controller.abort();
   }, []);
 
+  function applyDateFilter(event) {
+    event.preventDefault();
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      setError('');
+      setFilterError('Tanggal mulai harus sama dengan atau sebelum tanggal akhir.');
+      return;
+    }
+    const range = { from: dateFrom, to: dateTo };
+    setAppliedRange(range);
+    loadPage({ range });
+  }
+
+  function clearDateFilter() {
+    setDateFrom('');
+    setDateTo('');
+    const range = { from: '', to: '' };
+    setAppliedRange(range);
+    loadPage({ range });
+  }
+
+  function getCursor(reading) {
+    return { id: reading.id, receivedAt: reading.receivedAt };
+  }
+
   return (
     <div className="page-shell">
       <header className="page-heading">
         <p className="eyebrow">DATA SENSOR</p>
         <h1>Riwayat Pembacaan</h1>
-        <p className="subtitle">Data sensor tersimpan di backend dan ditampilkan dari yang terbaru.</p>
+        <p className="subtitle">Data sensor tersimpan dan ditampilkan dari yang terbaru.</p>
       </header>
 
       <Card className="history-card gap-0">
@@ -112,26 +158,55 @@ export default function HistoryPage() {
             <span className="history-icon"><HistoryIcon size={20} aria-hidden="true" /></span>
             <div>
               <CardTitle>Riwayat sensor</CardTitle>
-              <p className="history-description">Data disimpan tanpa batas retensi.</p>
+              <p className="history-description">Data terbaru ditampilkan lebih dahulu.</p>
             </div>
           </div>
-          <Badge variant="outline">{readings.length} dimuat</Badge>
+          <Badge variant="outline">{readings.length} baris</Badge>
         </CardHeader>
         <CardContent className="history-card-content">
-          {error && (
+          {(error || filterError) && (
             <div className="history-error" role="alert">
               <AlertCircle size={18} aria-hidden="true" />
-              <span>{error}</span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => loadPage(readings.length ? nextCursor : null)}
-                disabled={loading}
-              >
-                Coba lagi
-              </Button>
+              <span>{error || filterError}</span>
+              {error && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => loadPage(lastRequest.current)}
+                  disabled={loading}
+                >
+                  Coba lagi
+                </Button>
+              )}
             </div>
           )}
+
+          <form className="history-filters" onSubmit={applyDateFilter}>
+            <label>
+              Dari tanggal
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(event) => setDateFrom(event.target.value)}
+                disabled={loading}
+              />
+            </label>
+            <label>
+              Sampai tanggal
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(event) => setDateTo(event.target.value)}
+                disabled={loading}
+              />
+            </label>
+            <Button type="submit" variant="outline" disabled={loading}>
+              Terapkan filter
+            </Button>
+            <Button type="button" variant="ghost" onClick={clearDateFilter} disabled={loading}>
+              Reset
+            </Button>
+          </form>
 
           {!readings.length && loading ? (
             <div className="history-state" role="status" aria-live="polite">
@@ -141,12 +216,22 @@ export default function HistoryPage() {
           ) : !readings.length && !error ? (
             <div className="history-state">
               <HistoryIcon size={24} aria-hidden="true" />
-              <strong>Belum ada riwayat sensor</strong>
-              <span>Data akan muncul setelah backend menerima pembacaan sensor.</span>
+              <strong>{appliedRange.from || appliedRange.to ? 'Tidak ada pembacaan pada rentang tanggal ini' : 'Belum ada riwayat sensor'}</strong>
+              <span>
+                {appliedRange.from || appliedRange.to
+                  ? 'Ubah rentang tanggal untuk melihat pembacaan lain.'
+                  : 'Data akan muncul setelah backend menerima pembacaan sensor.'}
+              </span>
             </div>
           ) : readings.length > 0 ? (
             <>
-              <div className="history-table-wrap">
+              <div
+                className="history-table-wrap"
+                role="region"
+                aria-label="Tabel riwayat sensor"
+                tabIndex={0}
+                ref={tableWrap}
+              >
                 <table className="history-table">
                   <caption className="sr-only">Riwayat pembacaan sensor</caption>
                   <thead>
@@ -174,16 +259,31 @@ export default function HistoryPage() {
                 </table>
               </div>
               <div className="history-pagination">
-                <span>Menampilkan {readings.length} pembacaan</span>
-                {hasMore && (
+                <span>{loading ? 'Memuat...' : `Halaman ${page} · ${readings.length} pembacaan`}</span>
+                <div className="history-pagination-actions">
                   <Button
                     variant="outline"
-                    onClick={() => loadPage(nextCursor)}
-                    disabled={loading}
+                    onClick={() => loadPage({
+                      cursor: getCursor(readings[0]),
+                      direction: 'newer',
+                      pageDelta: -1
+                    })}
+                    disabled={loading || !hasNewer}
                   >
-                    {loading ? 'Memuat...' : 'Muat lebih banyak'}
+                    Lebih baru
                   </Button>
-                )}
+                  <Button
+                    variant="outline"
+                    onClick={() => loadPage({
+                      cursor: getCursor(readings[readings.length - 1]),
+                      direction: 'older',
+                      pageDelta: 1
+                    })}
+                    disabled={loading || !hasOlder}
+                  >
+                    Lebih lama
+                  </Button>
+                </div>
               </div>
             </>
           ) : null}

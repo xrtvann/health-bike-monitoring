@@ -173,8 +173,6 @@ export default function AppShell({ children }) {
         </SidebarContent>
         <SidebarFooter>
           <div className="sidebar-account">
-            <span className="sidebar-account-name">{user?.name}</span>
-            <span className="sidebar-account-email">{user?.email}</span>
             <button className="sidebar-signout" type="button" onClick={handleSignout}>
               <LogOut size={15} aria-hidden="true" />
               <span>Keluar</span>
