@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import Chart from 'chart.js/auto';
 import { HEART_RATE_ZONE_LIMITS } from '../constants/heartRateZones';
+import { formatClockTime } from '../lib/preferences';
+import { usePreferences } from './preferences/PreferencesProvider';
 import { Card } from './ui/card';
 
 const normalZonePlugin = {
@@ -19,17 +21,35 @@ const normalZonePlugin = {
   }
 };
 
-const formatTime = (timestamp) => new Date(timestamp).toLocaleTimeString('id-ID', {
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit'
-});
+function formatChartRange(chartData) {
+  if (chartData.length < 2) return 'menunggu data berikutnya';
+
+  const elapsedSeconds = Math.max(
+    0,
+    Math.round((chartData[chartData.length - 1].time - chartData[0].time) / 1000)
+  );
+  if (elapsedSeconds < 60) return `${elapsedSeconds} detik`;
+
+  const minutes = Math.floor(elapsedSeconds / 60);
+  const seconds = elapsedSeconds % 60;
+  if (minutes < 60) {
+    return seconds ? `${minutes} menit ${seconds} detik` : `${minutes} menit`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes
+    ? `${hours} jam ${remainingMinutes} menit`
+    : `${hours} jam`;
+}
 
 export default function BpmChart({ chartData, loading }) {
+  const { theme, timeFormat } = usePreferences();
   const canvasRef = useRef(null);
   const chartInstanceRef = useRef(null);
   const chartDataRef = useRef(chartData);
   const hasChartData = chartData.length > 0;
+  const chartRange = formatChartRange(chartData);
 
   useEffect(() => {
     chartDataRef.current = chartData;
@@ -45,14 +65,14 @@ export default function BpmChart({ chartData, loading }) {
     chartInstanceRef.current = new Chart(canvasRef.current, {
       type: 'line',
       data: {
-        labels: initialChartData.map((item) => formatTime(item.time)),
+        labels: initialChartData.map((item) => formatClockTime(item.time, timeFormat)),
         datasets: [{
           label: 'Detak jantung',
           data: initialChartData.map((item) => item.bpm),
           borderColor: normalColor,
           backgroundColor: normalBand,
           pointBackgroundColor: normalColor,
-          pointBorderColor: '#ffffff',
+          pointBorderColor: rootStyles.getPropertyValue('--color-surface').trim(),
           pointBorderWidth: 2,
           pointRadius: 4,
           fill: true,
@@ -98,15 +118,15 @@ export default function BpmChart({ chartData, loading }) {
       chartInstanceRef.current?.destroy();
       chartInstanceRef.current = null;
     };
-  }, [hasChartData]);
+  }, [hasChartData, theme, timeFormat]);
 
   useEffect(() => {
     const chart = chartInstanceRef.current;
     if (!chart) return;
-    chart.data.labels = chartData.map((item) => formatTime(item.time));
+    chart.data.labels = chartData.map((item) => formatClockTime(item.time, timeFormat));
     chart.data.datasets[0].data = chartData.map((item) => item.bpm);
     chart.update();
-  }, [chartData]);
+  }, [chartData, timeFormat]);
 
   const values = chartData.map((item) => item.bpm);
   const min = values.length ? Math.min(...values) : null;
@@ -117,8 +137,13 @@ export default function BpmChart({ chartData, loading }) {
     <Card className="panel chart-panel gap-0" role="article" aria-label="Grafik detak jantung">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">RIWAYAT 15 PEMBARUAN</p>
+          <p className="eyebrow">TREN REAL-TIME</p>
           <h2>Grafik Detak Jantung</h2>
+          {hasChartData && (
+            <p className="chart-period">
+              {chartData.length} pembaruan terakhir · rentang {chartRange}. BPM terkini ada di kartu atas.
+            </p>
+          )}
         </div>
         <span className="zone-key"><span /> Zona normal 60–100 BPM</span>
       </div>

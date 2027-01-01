@@ -11,10 +11,16 @@ out/
 
 # Environment & rahasia
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
+!.env.*.example
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
 
 # Logs & cache
 logs
@@ -39,3 +45,5 @@ Thumbs.db
 
 #files / folder
 /markdown
+/data/health-bike.sqlite*
+.mcp.json
