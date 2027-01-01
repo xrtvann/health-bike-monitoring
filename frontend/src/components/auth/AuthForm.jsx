@@ -6,9 +6,11 @@ import { useRouter } from 'next/navigation';
 import { Activity, AlertCircle, LoaderCircle } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { isValidBirthDate } from '../../lib/supabase/birthDateValidation';
 import { getAuthErrorMessage } from '../../lib/supabase/authErrorMessage';
 import { createClient } from '../../lib/supabase/client';
 import { normalizeEmail } from '../../lib/supabase/normalizeEmail';
+import { isValidProfileName, normalizeProfileName } from '../../lib/supabase/profileValidation';
 
 export default function AuthForm({ mode }) {
   const isSignup = mode === 'signup';
@@ -24,6 +26,16 @@ export default function AuthForm({ mode }) {
     const formData = new FormData(event.currentTarget);
     const password = formData.get('password');
     const email = normalizeEmail(formData.get('email'));
+    const birthDate = formData.get('birthDate');
+    const name = normalizeProfileName(formData.get('name'));
+    if (isSignup && !isValidProfileName(name)) {
+      setError('Nama wajib diisi dan maksimal 100 karakter.');
+      return;
+    }
+    if (isSignup && !isValidBirthDate(birthDate)) {
+      setError('Masukkan tanggal lahir yang valid dan pastikan usia minimal 1 tahun.');
+      return;
+    }
     if (isSignup && password !== formData.get('confirmPassword')) {
       setError('Kata sandi dan konfirmasinya belum sama. Periksa kembali keduanya.');
       return;
@@ -40,7 +52,7 @@ export default function AuthForm({ mode }) {
           email,
           password,
           options: {
-            data: { name: formData.get('name') },
+            data: { name, birth_date: birthDate },
             emailRedirectTo: new URL('/dashboard', window.location.origin).toString()
           }
         })
@@ -84,6 +96,12 @@ export default function AuthForm({ mode }) {
             <Input id="name" name="name" autoComplete="name" maxLength={100} required />
           </label>
         )}
+        {isSignup && (
+          <label className="auth-field" htmlFor="birthDate">
+            Tanggal lahir
+            <Input id="birthDate" name="birthDate" type="date" autoComplete="bday" required />
+          </label>
+        )}
         <label className="auth-field" htmlFor="email">
           Email
           <Input id="email" name="email" type="email" autoComplete="email" maxLength={254} required />
@@ -101,6 +119,11 @@ export default function AuthForm({ mode }) {
           />
           {isSignup && <span className="auth-field-hint">Gunakan setidaknya 8 karakter.</span>}
         </label>
+        {!isSignup && (
+          <p className="auth-forgot">
+            <Link href="/forgot-password">Lupa kata sandi?</Link>
+          </p>
+        )}
         {isSignup && (
           <label className="auth-field" htmlFor="confirmPassword">
             Konfirmasi kata sandi

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { LocateFixed } from 'lucide-react';
+import { formatClockTime } from '../lib/preferences';
+import { usePreferences } from './preferences/PreferencesProvider';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 
@@ -8,35 +10,58 @@ function validCoordinate(value, minimum, maximum) {
   return typeof value === 'number' && Number.isFinite(value) && value >= minimum && value <= maximum;
 }
 
-const formatUpdatedAt = (timestamp) => timestamp
-  ? new Date(timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const formatUpdatedAt = (timestamp, timeFormat) => timestamp
+  ? formatClockTime(timestamp, timeFormat)
   : 'belum tersedia';
 
-export default function MapView({ lat, lng, lastUpdated }) {
+function formatRelativeTime(timestamp, now) {
+  if (!timestamp) return '';
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000));
+  if (seconds < 1) return 'baru saja';
+  if (seconds < 60) return `${seconds} dtk lalu`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} mnt lalu`;
+  return `${Math.floor(minutes / 60)} jam lalu`;
+}
+
+function formatLocationUpdated(timestamp, now, timeFormat) {
+  if (!timestamp) return 'belum tersedia';
+  return `${formatUpdatedAt(timestamp, timeFormat)} · ${formatRelativeTime(timestamp, now)}`;
+}
+
+export default function MapView({ lat, lng, lastUpdated, now }) {
+  const { timeFormat } = usePreferences();
   const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markerRef = useRef(null);
   const followBikeRef = useRef(true);
   const hasCenteredOnBikeRef = useRef(false);
   const validLocation = validCoordinate(lat, -90, 90) && validCoordinate(lng, -180, 180);
-  const initialLocationRef = useRef({ lat, lng, validLocation });
 
   useEffect(() => {
-    if (!mapRef.current || mapInstanceRef.current) return undefined;
-    const { lat: initialLat, lng: initialLng, validLocation: hasInitialLocation } = initialLocationRef.current;
-    const initialLocation = hasInitialLocation ? [initialLat, initialLng] : [-6.2088, 106.8456];
-    const map = L.map(mapRef.current).setView(initialLocation, hasInitialLocation ? 16 : 5);
-    hasCenteredOnBikeRef.current = hasInitialLocation;
+    if (!validLocation) {
+      mapInstanceRef.current?.remove();
+      mapInstanceRef.current = null;
+      markerRef.current = null;
+      followBikeRef.current = true;
+      hasCenteredOnBikeRef.current = false;
+      return;
+    }
+    if (!mapRef.current || mapInstanceRef.current) return;
+
+    const map = L.map(mapRef.current).setView([lat, lng], 16);
+    hasCenteredOnBikeRef.current = true;
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
     map.on('dragstart', () => { followBikeRef.current = false; });
     mapInstanceRef.current = map;
+  }, [lat, lng, validLocation]);
 
-    return () => {
-      map.remove();
-      mapInstanceRef.current = null;
-    };
+  useEffect(() => () => {
+    mapInstanceRef.current?.remove();
+    mapInstanceRef.current = null;
+    markerRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -85,22 +110,43 @@ export default function MapView({ lat, lng, lastUpdated }) {
           <p className="eyebrow">PELACAKAN LOKASI</p>
           <h2>Peta Lokasi Sepeda</h2>
         </div>
-        <Button
-          className="secondary-button"
-          type="button"
-          variant="secondary"
-          onClick={centerBike}
-          disabled={!validLocation}
-        >
-          <LocateFixed aria-hidden="true" size={16} />
-          Pusatkan ke sepeda
-        </Button>
+        <div className="map-action-group">
+          <Button
+            className="secondary-button"
+            type="button"
+            variant="secondary"
+            onClick={centerBike}
+            disabled={!validLocation}
+            aria-describedby={!validLocation ? 'map-location-action-hint' : undefined}
+          >
+            <LocateFixed aria-hidden="true" size={16} />
+            Pusatkan ke sepeda
+          </Button>
+          {!validLocation && (
+            <span className="map-action-hint" id="map-location-action-hint">
+              Aktif setelah lokasi GPS tersedia.
+            </span>
+          )}
+        </div>
       </div>
-      <div ref={mapRef} className="map-container" role="region" aria-label="Peta lokasi sepeda" />
+      <div className={`map-container ${validLocation ? '' : 'map-container-empty'}`} role="region" aria-label="Peta lokasi sepeda">
+        {validLocation ? (
+          <div ref={mapRef} className="map-canvas" />
+        ) : (
+          <div className="map-empty-state" role="status" aria-live="polite">
+            <LocateFixed size={24} aria-hidden="true" />
+            <strong>Lokasi GPS belum tersedia</strong>
+            <span>Lokasi sepeda akan muncul setelah perangkat mengirim koordinat.</span>
+          </div>
+        )}
+      </div>
       <div className="map-footer">
-        <span>● Lokasi diperbarui: {formatUpdatedAt(lastUpdated)}</span>
-        <span>{validLocation ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'Lokasi belum tersedia'}</span>
+        <span>Lokasi diperbarui: {formatLocationUpdated(lastUpdated, now, timeFormat)}</span>
+        <span>{validLocation ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'Menunggu koordinat GPS'}</span>
       </div>
+      <p className="map-privacy-note">
+        Peta dan koordinat presisi tampil di dashboard akun yang sedang masuk. Berbagi dengan pendamping tidak diatur di sini.
+      </p>
     </Card>
   );
 }

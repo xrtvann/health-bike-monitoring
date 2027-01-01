@@ -12,14 +12,14 @@ Dashboard real-time Health Bike menggunakan Next.js App Router, Tailwind CSS v4,
 ## Menjalankan lokal
 
 1. Isi root `.env` memakai `.env.example` sebagai template: masukkan URL Supabase, satu server-only secret/service-role key, dan kredensial broker MQTT privat.
-2. Isi `frontend/.env.local` memakai `frontend/.env.example` sebagai template: masukkan URL Supabase dan publishable key. Publishable key memang dapat dikirim ke browser; secret/service-role key tidak boleh diletakkan di file frontend atau variabel `NEXT_PUBLIC_*`.
-3. Jalankan migrasi `supabase/migrations/20261229000000_private_user_sensor_data.sql` melalui Supabase SQL Editor.
+2. Isi `frontend/.env.local` memakai `frontend/.env.example` sebagai template: masukkan URL Supabase, publishable key, dan `NEXT_PUBLIC_APP_URL` (origin frontend, tanpa path; `http://localhost:3001` untuk lokal dan origin HTTPS frontend untuk produksi). Publishable key dan URL aplikasi memang dapat dikirim ke browser; secret/service-role key tidak boleh diletakkan di file frontend atau variabel `NEXT_PUBLIC_*`.
+3. Jalankan semua migrasi di `supabase/migrations` melalui Supabase SQL Editor, berurutan berdasarkan timestamp nama file.
 4. Dari root repository, jalankan `npm install`; dari folder ini, jalankan `npm install`.
 5. Jalankan backend dari root repository dengan `node server.js`.
 6. Dari folder ini, jalankan `npm run dev` dan buka `http://localhost:3001`.
-7. Untuk simulator, salin `.env.device.example` menjadi `.env.device`, isi hanya kredensial MQTT device dan ID perangkat, lalu jalankan `node --env-file=.env.device simulator.js` dari root repository.
+7. Untuk simulator, salin `.env.device.example` menjadi `.env.device`, isi hanya kredensial MQTT device dan ID perangkat, lalu jalankan `node --env-file=.env.device simulator.js` dari root repository. `HEALTHBIKE_BPM_THRESHOLD` opsional dan default ke 170 BPM; atur nilainya jika ingin memakai ambang yang berbeda.
 
-Registrasi dan login memakai Supabase Auth. Email confirmation dan URL redirect perlu diatur pada pengaturan Auth project Supabase. Dashboard realtime dan riwayat membaca tabel Postgres dengan RLS; setiap perangkat harus didaftarkan ke satu pemilik sebelum datanya diterima. Ambil UUID user dari Supabase Auth lalu jalankan, sebagai admin, perintah seperti:
+Registrasi, login, dan pemulihan kata sandi memakai Supabase Auth. Email confirmation dan URL redirect perlu diatur pada pengaturan Auth project Supabase. Untuk pemulihan kata sandi, tambahkan URL callback frontend lokal (`http://localhost:3001/auth/callback`) dan URL callback produksi (`https://<domain-frontend>/auth/callback`) ke **Authentication → URL Configuration → Redirect URLs**. Tetapkan Site URL ke domain frontend produksi dan pastikan template email recovery menggunakan tautan konfirmasi Supabase (`{{ .ConfirmationURL }}`), bukan URL buatan sendiri. Untuk produksi, gunakan penyedia SMTP tepercaya, HTTPS, serta kebijakan masa berlaku tautan dan batas pengiriman email yang sesuai. Aplikasi menampilkan pesan pemulihan generik agar tidak mengungkap apakah alamat email terdaftar; tautan recovery diproses melalui callback PKCE dan hanya diarahkan ke halaman reset internal. Dashboard realtime dan riwayat membaca tabel Postgres dengan RLS; setiap perangkat harus didaftarkan ke satu pemilik sebelum datanya diterima. Ambil UUID user dari Supabase Auth lalu jalankan, sebagai admin, perintah seperti:
 
 ```sql
 insert into public.devices (device_id, owner_id, name)

@@ -1,7 +1,11 @@
 import { getHeartRateZone } from '../constants/heartRateZones';
+import { formatClockTime } from '../lib/preferences';
+import { usePreferences } from './preferences/PreferencesProvider';
 import { AlertCircle, Check, CircleOff, TriangleAlert } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { Card } from './ui/card';
+
+const LOW_BATTERY_THRESHOLD = 20;
 
 function hasValue(value) {
   return typeof value === 'number' && Number.isFinite(value);
@@ -33,23 +37,20 @@ function BatteryIcon({ level, status }) {
   );
 }
 
-function formatMeasurementTime(timestamp) {
+function formatMeasurementTime(timestamp, timeFormat) {
   if (!timestamp) return 'belum tersedia';
-  return new Date(timestamp).toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  });
+  return formatClockTime(timestamp, timeFormat);
 }
 
 export default function StatCards({ bpm, battery, buzzer, loading, lastUpdated }) {
+  const { timeFormat } = usePreferences();
   const bpmHasValue = bpm !== null && bpm !== undefined;
   const bpmKnown = hasValue(bpm);
   const zone = getHeartRateZone(bpm);
   const buzzerStatus = getBuzzerStatus(buzzer);
   const batteryHasValue = battery !== null && battery !== undefined;
   const batteryKnown = hasValue(battery) && battery >= 0 && battery <= 100;
-  const batteryClass = !batteryKnown ? 'battery-unknown' : battery < 20 ? 'battery-danger' : battery <= 50 ? 'battery-warning' : 'battery-good';
+  const batteryClass = !batteryKnown ? 'battery-unknown' : battery < LOW_BATTERY_THRESHOLD ? 'battery-danger' : battery <= 50 ? 'battery-warning' : 'battery-good';
   const batteryLabel = loading
     ? 'Memuat status baterai'
     : batteryKnown
@@ -82,7 +83,7 @@ export default function StatCards({ bpm, battery, buzzer, loading, lastUpdated }
         </div>
         <p className="metric-hint" aria-live="polite">
           {bpmHasValue && !bpmKnown ? 'Nilai BPM tidak valid · ' : 'Terakhir diukur: '}
-          {formatMeasurementTime(lastUpdated)}
+          {formatMeasurementTime(lastUpdated, timeFormat)}
         </p>
       </Card>
 
@@ -99,7 +100,12 @@ export default function StatCards({ bpm, battery, buzzer, loading, lastUpdated }
             {batteryKnown ? `${Math.round(battery)}%` : '--'}
           </span>
         </div>
-        {batteryKnown && battery < 20 && <p className="warning-hint">⚠ Segera isi daya</p>}
+        {batteryKnown && battery < LOW_BATTERY_THRESHOLD && (
+          <p className="warning-hint">⚠ Di bawah {LOW_BATTERY_THRESHOLD}% · segera isi daya</p>
+        )}
+        {batteryKnown && battery >= LOW_BATTERY_THRESHOLD && (
+          <p className="metric-hint">Peringatan isi daya muncul di bawah {LOW_BATTERY_THRESHOLD}%.</p>
+        )}
         {!loading && batteryHasValue && !batteryKnown && <p className="warning-hint">Nilai baterai tidak valid</p>}
       </Card>
 
@@ -110,11 +116,14 @@ export default function StatCards({ bpm, battery, buzzer, loading, lastUpdated }
           role="status"
           aria-live="polite"
           aria-label={loading ? 'Memuat status buzzer' : `Status buzzer: ${buzzerStatus.label}`}
+          aria-describedby="buzzer-context"
         >
           <span className="buzzer-icon" aria-hidden="true"><buzzerStatus.Icon size={16} /></span>
           <span>{buzzerStatus.label}</span>
         </div>
-        <p className="metric-hint">Status peringatan alat</p>
+        <p className="metric-hint" id="buzzer-context">
+          Zona BPM mengelompokkan nilai detak jantung; status ini adalah keluaran buzzer alat.
+        </p>
       </Card>
     </div>
   );

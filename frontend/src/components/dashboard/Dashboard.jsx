@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createClient } from '../../lib/supabase/client';
 import { isAuthSessionMissingError } from '../../lib/supabase/authSession';
+import { formatClockTime } from '../../lib/preferences';
+import { usePreferences } from '../preferences/PreferencesProvider';
 import { Badge } from '../ui/badge';
 import StatCards from '../StatCards';
 import { AlertCircle, Check, LoaderCircle, WifiOff } from 'lucide-react';
@@ -31,16 +33,13 @@ function formatRelativeTime(timestamp, now) {
   return `${seconds} dtk lalu`;
 }
 
-function formatUpdatedTime(timestamp) {
+function formatUpdatedTime(timestamp, timeFormat) {
   if (!timestamp) return 'belum tersedia';
-  return new Date(timestamp).toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  });
+  return formatClockTime(timestamp, timeFormat);
 }
 
 export default function App() {
+  const { timeFormat } = usePreferences();
   const [sensorData, setSensorData] = useState(emptySensorData);
   const [chartData, setChartData] = useState([]);
   const [connectionState, setConnectionState] = useState('connecting');
@@ -166,7 +165,7 @@ export default function App() {
         </Badge>
       </header>
       <p className="last-updated" aria-live="polite">
-        Terakhir diperbarui: {formatUpdatedTime(lastUpdated)}
+        Terakhir diperbarui: {formatUpdatedTime(lastUpdated, timeFormat)}
       </p>
 
       <section aria-label="Ringkasan kondisi alat">
@@ -181,7 +180,7 @@ export default function App() {
 
       <section className="dashboard-panels" aria-label="Data detail">
         <BpmChart chartData={chartData} loading={isInitialLoad} />
-        <MapView lat={sensorData.lat} lng={sensorData.lng} lastUpdated={lastUpdated} />
+        <MapView lat={sensorData.lat} lng={sensorData.lng} lastUpdated={lastUpdated} now={clock} />
       </section>
       <aside className="health-disclaimer" role="note">
         <strong>Informasi kesehatan:</strong> Health Bike membantu memantau data dan bukan alat diagnosis medis.

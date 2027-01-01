@@ -1,10 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, History as HistoryIcon, LoaderCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  History as HistoryIcon,
+  LoaderCircle
+} from 'lucide-react';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
+import { formatDateTime } from '../../lib/preferences';
+import { usePreferences } from '../preferences/PreferencesProvider';
 
 const PAGE_SIZE = 50;
 
@@ -18,13 +28,10 @@ function localDateStart(dateValue, addDays = 0) {
   return date.toISOString();
 }
 
-async function fetchHistoryPage({ cursor = null, direction = 'older', range = {}, signal } = {}) {
+async function fetchHistoryPage({ page = 1, range = {}, signal } = {}) {
   const url = new URL('/api/history', window.location.origin);
   url.searchParams.set('limit', String(PAGE_SIZE));
-  if (cursor !== null && cursor !== undefined) {
-    url.searchParams.set('cursor', JSON.stringify(cursor));
-    url.searchParams.set('direction', direction);
-  }
+  url.searchParams.set('page', String(page));
   if (range.from) url.searchParams.set('start', localDateStart(range.from));
   if (range.to) url.searchParams.set('end', localDateStart(range.to, 1));
 
@@ -35,22 +42,32 @@ async function fetchHistoryPage({ cursor = null, direction = 'older', range = {}
 
   const result = await response.json();
   if (!Array.isArray(result.items)
-    || typeof result.hasOlder !== 'boolean'
-    || typeof result.hasNewer !== 'boolean') {
+    || !Number.isInteger(result.totalCount)
+    || result.totalCount < 0
+    || !Number.isInteger(result.page)
+    || result.page < 1
+    || !Number.isInteger(result.pageSize)
+    || result.pageSize !== PAGE_SIZE
+    || !Number.isInteger(result.totalPages)
+    || result.totalPages < 0
+    || result.totalPages !== Math.ceil(result.totalCount / result.pageSize)
+    || result.items.length > result.pageSize) {
     throw new Error('Format respons riwayat tidak valid.');
   }
   return result;
 }
 
-function formatTime(timestamp) {
-  return new Date(timestamp).toLocaleString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  });
+function getPageItems(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+  if (currentPage <= 4) {
+    return [1, 2, 3, 4, 5, 'end-ellipsis', totalPages];
+  }
+  if (currentPage >= totalPages - 3) {
+    return [1, 'start-ellipsis', totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+  }
+  return [1, 'start-ellipsis', currentPage - 1, currentPage, currentPage + 1, 'end-ellipsis', totalPages];
 }
 
 function formatMeasurement(value, unit = '') {
@@ -68,9 +85,10 @@ function formatBuzzer(value) {
 }
 
 export default function HistoryPage() {
+  const { timeFormat } = usePreferences();
   const [readings, setReadings] = useState([]);
-  const [hasOlder, setHasOlder] = useState(false);
-  const [hasNewer, setHasNewer] = useState(false);
+  const [totalCount, setTotalCount] = useState(null);
+  const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filterError, setFilterError] = useState('');
@@ -78,20 +96,26 @@ export default function HistoryPage() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [appliedRange, setAppliedRange] = useState({ from: '', to: '' });
-  const lastRequest = useRef({ cursor: null, direction: 'older', range: { from: '', to: '' } });
+  const lastRequest = useRef({ pageNumber: 1, range: { from: '', to: '' } });
   const tableWrap = useRef(null);
 
-  const loadPage = useCallback(async ({ cursor = null, direction = 'older', range = appliedRange, pageDelta = 0 } = {}) => {
+  const loadPage = useCallback(async ({ pageNumber = 1, range = appliedRange } = {}) => {
     setLoading(true);
     setError('');
     setFilterError('');
     try {
-      lastRequest.current = { cursor, direction, range, pageDelta };
-      const result = await fetchHistoryPage({ cursor, direction, range });
+      lastRequest.current = { pageNumber, range };
+      let result = await fetchHistoryPage({ page: pageNumber, range });
+      const lastAvailablePage = Math.max(1, result.totalPages);
+      if (pageNumber > lastAvailablePage) {
+        lastRequest.current = { pageNumber: lastAvailablePage, range };
+        result = await fetchHistoryPage({ page: lastAvailablePage, range });
+      }
+
       setReadings(result.items);
-      setHasOlder(result.hasOlder);
-      setHasNewer(result.hasNewer);
-      setPage((current) => pageDelta === 0 ? 1 : Math.max(1, current + pageDelta));
+      setTotalCount(result.totalCount);
+      setTotalPages(result.totalPages);
+      setPage(result.page);
       tableWrap.current?.scrollTo({ top: 0, left: 0 });
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Riwayat gagal dimuat.');
@@ -106,8 +130,9 @@ export default function HistoryPage() {
       .then((result) => {
         if (controller.signal.aborted) return;
         setReadings(result.items);
-        setHasOlder(result.hasOlder);
-        setHasNewer(result.hasNewer);
+        setTotalCount(result.totalCount);
+        setTotalPages(result.totalPages);
+        setPage(result.page);
       })
       .catch((loadError) => {
         if (!controller.signal.aborted) {
@@ -140,9 +165,9 @@ export default function HistoryPage() {
     loadPage({ range });
   }
 
-  function getCursor(reading) {
-    return { id: reading.id, receivedAt: reading.receivedAt };
-  }
+  const firstVisibleRow = totalCount ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const lastVisibleRow = totalCount ? Math.min(page * PAGE_SIZE, totalCount) : 0;
+  const pageItems = getPageItems(page, totalPages);
 
   return (
     <div className="page-shell">
@@ -161,7 +186,9 @@ export default function HistoryPage() {
               <p className="history-description">Data terbaru ditampilkan lebih dahulu.</p>
             </div>
           </div>
-          <Badge variant="outline">{readings.length} baris</Badge>
+          <Badge variant="outline">
+            {totalCount === null ? 'Memuat...' : `${totalCount.toLocaleString('id-ID')} data`}
+          </Badge>
         </CardHeader>
         <CardContent className="history-card-content">
           {(error || filterError) && (
@@ -247,7 +274,7 @@ export default function HistoryPage() {
                   <tbody>
                     {readings.map((reading) => (
                       <tr key={reading.id}>
-                        <td>{formatTime(reading.receivedAt)}</td>
+                        <td>{formatDateTime(reading.receivedAt, timeFormat)}</td>
                         <td>{formatMeasurement(reading.data.bpm, ' BPM')}</td>
                         <td>{formatMeasurement(reading.data.battery, '%')}</td>
                         <td>{formatBuzzer(reading.data.buzzer)}</td>
@@ -259,31 +286,75 @@ export default function HistoryPage() {
                 </table>
               </div>
               <div className="history-pagination">
-                <span>{loading ? 'Memuat...' : `Halaman ${page} · ${readings.length} pembacaan`}</span>
-                <div className="history-pagination-actions">
+                <p className="history-pagination-summary" role="status" aria-live="polite">
+                  {loading
+                    ? 'Memuat halaman...'
+                    : `Menampilkan ${firstVisibleRow.toLocaleString('id-ID')}–${lastVisibleRow.toLocaleString('id-ID')} dari ${totalCount.toLocaleString('id-ID')} data · Halaman ${page} dari ${totalPages}`}
+                </p>
+                <nav className="history-pagination-actions" aria-label="Pagination riwayat">
                   <Button
+                    type="button"
                     variant="outline"
-                    onClick={() => loadPage({
-                      cursor: getCursor(readings[0]),
-                      direction: 'newer',
-                      pageDelta: -1
-                    })}
-                    disabled={loading || !hasNewer}
+                    size="icon-sm"
+                    aria-label="Halaman pertama"
+                    title="Halaman pertama"
+                    onClick={() => loadPage({ pageNumber: 1 })}
+                    disabled={loading || page <= 1}
                   >
-                    Lebih baru
+                    <ChevronsLeft aria-hidden="true" />
                   </Button>
                   <Button
+                    type="button"
                     variant="outline"
-                    onClick={() => loadPage({
-                      cursor: getCursor(readings[readings.length - 1]),
-                      direction: 'older',
-                      pageDelta: 1
-                    })}
-                    disabled={loading || !hasOlder}
+                    size="icon-sm"
+                    aria-label="Halaman sebelumnya"
+                    title="Halaman sebelumnya"
+                    onClick={() => loadPage({ pageNumber: page - 1 })}
+                    disabled={loading || page <= 1}
                   >
-                    Lebih lama
+                    <ChevronLeft aria-hidden="true" />
                   </Button>
-                </div>
+                  {pageItems.map((item) => Number.isInteger(item) ? (
+                    <Button
+                      key={item}
+                      type="button"
+                      variant={item === page ? 'default' : 'outline'}
+                      size="icon-sm"
+                      aria-label={`Halaman ${item}`}
+                      aria-current={item === page ? 'page' : undefined}
+                      onClick={() => loadPage({ pageNumber: item })}
+                      disabled={loading || item === page}
+                    >
+                      {item}
+                    </Button>
+                  ) : (
+                    <span key={item} className="history-pagination-ellipsis" aria-hidden="true">
+                      …
+                    </span>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Halaman berikutnya"
+                    title="Halaman berikutnya"
+                    onClick={() => loadPage({ pageNumber: page + 1 })}
+                    disabled={loading || page >= totalPages}
+                  >
+                    <ChevronRight aria-hidden="true" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Halaman terakhir"
+                    title="Halaman terakhir"
+                    onClick={() => loadPage({ pageNumber: totalPages })}
+                    disabled={loading || page >= totalPages}
+                  >
+                    <ChevronsRight aria-hidden="true" />
+                  </Button>
+                </nav>
               </div>
             </>
           ) : null}

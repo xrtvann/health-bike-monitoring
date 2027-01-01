@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Activity, History, LayoutDashboard, LogOut, Settings } from 'lucide-react';
 import { createClient } from '../../lib/supabase/client';
 import { isAuthSessionMissingError } from '../../lib/supabase/authSession';
+import { PreferencesProvider } from '../preferences/PreferencesProvider';
 import {
   Sidebar,
   SidebarContent,
@@ -29,11 +30,11 @@ const navigationItems = [
   { href: '/settings', label: 'Pengaturan', Icon: Settings }
 ];
 
-export default function AppShell({ children }) {
+export default function AppShell({ children, initialTheme }) {
   const pathname = usePathname();
   const router = useRouter();
   const activeItem = navigationItems.find(({ href }) => pathname === href) || navigationItems[0];
-  const authPage = pathname === '/signin' || pathname === '/signup';
+  const authPage = ['/signin', '/signup', '/forgot-password', '/reset-password'].includes(pathname);
   const [authResult, setAuthResult] = useState(null);
 
   useEffect(() => {
@@ -136,7 +137,8 @@ export default function AppShell({ children }) {
   }
 
   return (
-    <SidebarProvider>
+    <PreferencesProvider key={user.id} userId={user.id} initialTheme={initialTheme}>
+      <SidebarProvider>
       <Sidebar collapsible="icon">
         <SidebarHeader>
           <Link className="app-brand" href="/dashboard">
@@ -189,6 +191,7 @@ export default function AppShell({ children }) {
         </header>
         {children}
       </SidebarInset>
-    </SidebarProvider>
+      </SidebarProvider>
+    </PreferencesProvider>
   );
 }
